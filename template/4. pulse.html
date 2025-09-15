@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Weight of Time</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  
+  <style>
+    body {
+      margin: 0;
+      background-color: #000000;
+      font-family: 'Georgia', serif;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    svg {
+      display: block;
+    }
+    .pulse-area {
+      fill-opacity: 0.2;
+    }
+    .pulse-line {
+      fill: none;
+      stroke-width: 2px;
+      filter: url(#glow);
+    }
+    .country-label {
+      font-size: 16px;
+      fill: #888;
+      text-anchor: end;
+    }
+    .tooltip-line {
+      stroke: white;
+      stroke-width: 0.5px;
+      stroke-dasharray: 3 3;
+      opacity: 0.5;
+    }
+    #tooltip {
+      position: absolute;
+      background: rgba(10, 10, 10, 0.9);
+      color: #e0e0e0;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-family: monospace;
+      border-radius: 4px;
+      border: 1px solid #333;
+      pointer-events: none;
+      opacity: 0;
+      white-space: nowrap;
+      transition: opacity 0.2s;
+    }
+
+    
+    .grid-line {
+        stroke: #333;
+        stroke-width: 0.5px;
+    }
+
+    .x-axis .tick line {
+        stroke: #444;
+    }
+
+    .x-axis .domain {
+        stroke: #444;
+    }
+
+    .x-axis text {
+        fill: #888;
+        font-size: 12px;
+    }
+
+  </style>
+</head>
+<body>
+  <div id="tooltip"></div>
+  <svg></svg>
+  <script>
+    const svg = d3.select("svg");
+    const tooltip = d3.select("#tooltip");
+    const width = window.innerWidth * 0.9;
+    const height = window.innerHeight * 0.8;
+    
+    svg.attr("width", width).attr("height", height);
+
+    const margin = { top: 70, right: 30, bottom: 50, left: 120 };
+
+    const innerWidth = width - margin.left - margin.right;
+    const innerHeight = height - margin.top - margin.bottom;
+
+    const g = svg.append("g").attr("transform", `translate(${margin.left}, ${margin.top})`);
+    
+    const defs = svg.append("defs");
+    const filter = defs.append("filter").attr("id", "glow");
+    filter.append("feGaussianBlur").attr("stdDeviation", "2.5").attr("result", "coloredBlur");
+    const feMerge = filter.append("feMerge");
+    feMerge.append("feMergeNode").attr("in", "coloredBlur");
+    feMerge.append("feMergeNode").attr("in", "SourceGraphic");
+
+    const colorScale = d3.scaleOrdinal(d3.schemeReds[5]);
+
+    d3.json("http://localhost:5000/pulse-data-processed")
+      .then(data => {
+        data.forEach(d => {
+            d.event_date = new Date(d.event_date);
+            d.pulse_value = +d.pulse_value;
+            d.weekly_deaths = +d.weekly_deaths;
+        });
+
+        const countries = Array.from(new Set(data.map(d => d.country)));
+        colorScale.domain(countries);
+
+        const xScale = d3.scaleTime().domain(d3.extent(data, d => d.event_date)).range([0, innerWidth]);
+        const yScale = d3.scalePoint().domain(countries).range([0, innerHeight]).padding(0.8);
+        const pulseHeight = yScale.step() * 0.7;
+        const yPulseScale = d3.scaleLinear().domain([0, 1]).range([0, -pulseHeight]);
+
+        const lineGenerator = d3.line().x(d => xScale(d.event_date)).y(d => yPulseScale(d.pulse_value)).curve(d3.curveCatmullRom);
+        const areaGenerator = d3.area().x(d => xScale(d.event_date)).y0(0).y1(d => yPulseScale(d.pulse_value)).curve(d3.curveCatmullRom);
+        
+        const groupedData = d3.group(data, d => d.country);
+
+        const countryGroups = g.selectAll(".country-group").data(groupedData).join("g")
+            .attr("transform", ([country, _]) => `translate(0, ${yScale(country)})`);
+        
+        countryGroups.append("line")
+            .attr("class", "grid-line")
+            .attr("x1", 0)
+            .attr("x2", innerWidth)
+            .attr("y1", 0)
+            .attr("y2", 0);
+        
+        countryGroups.append("text").attr("class", "country-label").attr("x", -15).attr("dy", "0.35em").text(([country, _]) => country);
+        
+        defs.selectAll("linearGradient").data(groupedData).join("linearGradient")
+            .attr("id", ([country, _]) => `gradient-${country.replace(/\s+/g, '-')}`)
+            .html(d => `<stop offset="0%" stop-color="${colorScale(d[0])}" stop-opacity="0.1" /><stop offset="100%" stop-color="${colorScale(d[0])}" stop-opacity="0.6" />`);
+
+        countryGroups.append("path").attr("class", "pulse-area").attr("fill", ([country, _]) => `url(#gradient-${country.replace(/\s+/g, '-')})`).attr("d", ([_, events]) => areaGenerator(events));
+        const pulseLines = countryGroups.append("path").attr("class", "pulse-line").attr("stroke", ([country, _]) => colorScale(country)).attr("d", ([_, events]) => lineGenerator(events));
+
+        pulseLines.each(function() {
+            const path = d3.select(this);
+            const totalLength = path.node().getTotalLength();
+            path.attr("stroke-dasharray", `${totalLength} ${totalLength}`).attr("stroke-dashoffset", totalLength)
+                .transition().duration(8000).ease(d3.easeLinear).attr("stroke-dashoffset", 0);
+        });
+
+        const xAxis = d3.axisBottom(xScale)
+            .ticks(width / 100)
+            .tickSizeOuter(0)
+            .tickFormat(d3.timeFormat("%Y"));
+
+        g.append("g")
+            .attr("class", "x-axis")
+            .attr("transform", `translate(0, ${innerHeight})`)
+            .call(xAxis);
+
+        const tooltipGroup = g.append("g").style("display", "none");
+        tooltipGroup.append("line").attr("class", "tooltip-line").attr("y1", 0).attr("y2", innerHeight);
+        const tooltipCircles = tooltipGroup.selectAll(".tooltip-circle").data(countries).join("circle").attr("r", 4).attr("fill", d => colorScale(d));
+        const bisectDate = d3.bisector(d => d.event_date).left;
+
+        svg
+            .on("mouseenter", () => {
+                tooltipGroup.style("display", null);
+                tooltip.style("opacity", 1);
+            })
+            .on("mouseleave", () => {
+                tooltipGroup.style("display", "none");
+                tooltip.style("opacity", 0);
+            })
+            .on("mousemove", (event) => {
+                const x_pos = d3.pointer(event, g)[0];
+                if (x_pos < 0 || x_pos > innerWidth) return;
+
+                const date = xScale.invert(x_pos);
+                
+                tooltipGroup.attr("transform", `translate(${x_pos}, 0)`);
+                
+                tooltipCircles.attr("transform", country => {
+                    const countryData = groupedData.get(country);
+                    const i = bisectDate(countryData, date, 1);
+                    const d = countryData[i - 1]; 
+                    return d ? `translate(0, ${yScale(country) + yPulseScale(d.pulse_value)})` : null;
+                });
+
+                let tooltipHtml = `${d3.timeFormat("%b %d, %Y")(date)}<br>`;
+                countries.forEach(country => {
+                    const countryData = groupedData.get(country);
+                    const i = bisectDate(countryData, date, 1);
+                    const d = countryData[i - 1];
+                    if (d) {
+                        tooltipHtml += `<br><span style="color: ${colorScale(country)};">■</span> ${country}: <strong>${Math.round(d.weekly_deaths)}</strong> deaths`;
+                    }
+                });
+
+                tooltip
+                  .html(tooltipHtml)
+                  .style("left", `${event.pageX + 15}px`)
+                  .style("top", `${event.pageY}px`);
+            });
+
+      })
+      .catch(err => {
+        console.error("Error loading pulse-data:", err);
+        svg.append("text").attr("x", 20).attr("y", 50).attr("fill", "red").text("Could not load pulse data.");
+      });
+  </script>
+</body>
+</html>

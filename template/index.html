@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A Thousand Cuts</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --background-color: #000000;
+            --text-color: #A9A9A9;
+            --heading-color: #D3D3D3;
+            --accent-red: #8B0000;
+            --accent-beige: #F5F5DC;
+        }
+
+        html, body {
+            margin: 0; padding: 0; height: 100%; overflow: hidden;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            font-family: 'Special Elite', 'Courier New', monospace;
+        }
+
+        .story-container {
+            width: 100%; height: 100vh; overflow-y: scroll;
+            scroll-snap-type: y mandatory;
+        }
+
+        .story-section {
+            width: 100%; height: 100vh;
+            scroll-snap-align: start;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            position: relative;
+            text-align: center;
+            padding: 0 5vw; box-sizing: border-box;
+        }
+
+        .narrative-text { max-width: 800px; z-index: 10; width: 100%;}
+
+        .narrative-text h1, .narrative-text h2 {
+            color: var(--heading-color);
+            font-weight: 400;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .narrative-text h1 { font-size: 3.5em; color: var(--accent-red); }
+        .narrative-text h2 { font-size: 2.5em; }
+
+        .narrative-text p {
+            font-size: 1.2em; line-height: 1.8;
+            font-weight: 400; margin: 20px auto;
+            max-width: 650px;
+            text-align: left;
+        }
+        
+        .conclusion-slide .narrative-text p {
+            font-size: 1.6em; max-width: 700px;
+            color: #ccc;
+            text-align: center;
+        }
+        .highlight {
+            color: var(--accent-beige);
+            font-weight: bold;
+        }
+
+        [data-animate] {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.8s ease-out, transform 0.8s ease-out;
+        }
+        [data-animate="p"] {
+            transition-delay: 0.2s;
+        }
+        .is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        .viz-frame { 
+            width: 100%; height: 100%; border: none; 
+            position: absolute; top: 0; left: 0; z-index: 1;
+            background-color: #000;
+        }
+        
+        .scroll-indicator { position: absolute; bottom: 30px; color: #444; z-index: 15; letter-spacing: 1px; left: 50%; transform: translateX(-50%); }
+        .scroll-indicator span { display: block; margin-top: 5px; font-size: 2em; animation: bounce 2s infinite 3s; }
+
+        @keyframes bounce { 0%, 20%, 50%, 80%, 100% { transform: translateY(0); } 40% { transform: translateY(-15px); } 60% { transform: translateY(-7px); } }
+    </style>
+</head>
+<body>
+    <div class="story-container">
+        
+        <section class="story-section">
+            <div class="narrative-text">
+                <h1 data-animate="h1">A Thousand Cuts</h1>
+                <p data-animate="p">A declared world war is an event. It has a beginning, an end, and clear lines on a map. But a global conflict might also be a process. It might not be a single, catastrophic wound, but thousands of smaller injuries, happening all at once, all over the world.</p>
+                <p data-animate="p">This project explores that idea. We see the individual reports every day: a drone strike here, a border skirmish there, a protest turned violent somewhere else. Each is a local tragedy. But taken together, do they reveal a larger, interconnected pattern of global instability? This is an investigation into that question.</p>
+            </div>
+            <div class="scroll-indicator">BEGIN<span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                <h2 data-animate="h2">MAPPING WHAT IT FELT LIKE</h2>
+                <p data-animate="p">To begin, we need to understand the sheer volume of these events. This first visualization removes all geography and timelines. It treats every documented act of violence as a single point of data. The closer two points are, the more similar the original descriptions of those events were. What you are seeing is the raw shape of recent global conflict, organized by its human texture.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+        
+        <section class="story-section">
+            <iframe data-animate="iframe" class="viz-frame" data-src="1. umap.html" src="about:blank" title="Nebula of War Visualization"></iframe>
+        </section>
+        
+        <section class="story-section conclusion-slide">
+            <div class="narrative-text">
+                <p data-animate="p">The first clear pattern is that the violence is not uniform. Events cluster together based on their type. <span class="highlight">Attacks on civilians</span> form dense, tightly-packed groups, showing a common and repeatable form of suffering. Organized <span class="highlight">battles</span> and remote <span class="highlight">explosions</span> create their own distinct regions in the data. The chaos has an underlying structure.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                <h2 data-animate="h2">WHERE THE WORLD BURNS</h2>
+                <p data-animate="p">That underlying structure is tied to real places. The next step is to return these events to the globe and see where they happened. By drawing a line between the aggressor and the location of a conflict, we can start to see how different nations are connected, not by choice, but by acts of violence.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+             <iframe data-animate="iframe" class="viz-frame" data-src="2. web-of-war.html" src="about:blank" title="Web of War Visualization"></iframe>
+        </section>
+        
+        <section class="story-section conclusion-slide">
+            <div class="narrative-text">
+                <p data-animate="p">The connections are heavily concentrated. A small number of countries, often those experiencing prolonged civil or proxy wars like <span class="highlight">Afghanistan</span> and <span class="highlight">Syria</span>, serve as critical hubs. Instability in these nations doesn't stay contained; it pulls in foreign powers and sends ripples of conflict across the network.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                <h2 data-animate="h2">A NATION'S TOLL</h2>
+                <p data-animate="p">Being a hub in this network carries an immense human cost. For the people living in these high-conflict zones, the violence isn't an abstract line on a map. It's a constant pressure that strains society, infrastructure, and daily life. This next view measures that sustained burden on a nation.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+        
+        <section class="story-section">
+            <iframe data-animate="iframe" class="viz-frame" data-src="3. burden-index.html" src="about:blank" title="Burden of Conflict Visualization"></iframe>
+        </section>
+        
+        <section class="story-section conclusion-slide">
+            <div class="narrative-text">
+                <p data-animate="p">The data shows a clear and painful correlation: the nations bearing the heaviest, most continuous burden are those with deep-rooted internal conflicts amplified by international intervention. The daily lives of people in places like <span class="highlight">Yemen</span>, <span class="highlight">Ukraine</span>, and <span class="highlight">Sudan</span> are the most profoundly affected by this global pattern of unrest.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                <h2 data-animate="h2">THE EBB AND FLOW OF VIOLENCE</h2>
+                <p data-animate="p">This national burden is not a flat line; it changes over time. Some periods are quiet, while others see sharp, sudden increases in violence. By tracking the intensity of conflict week by week, we can see these flare-ups and ask if they happen in isolation, or if they are somehow connected in time.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <iframe data-animate="iframe" class="viz-frame" data-src="4. pulse.html" src="about:blank" title="Weight of Time Visualization"></iframe>
+        </section>
+
+        <section class="story-section conclusion-slide">
+            <div class="narrative-text">
+                <p data-animate="p">Major geopolitical events are immediately visible. The data shows how the 2021 Taliban offensive in <span class="highlight">Afghanistan</span> and the 2022 full-scale invasion of <span class="highlight">Ukraine</span> created massive, sustained spikes in violence. They didn't just affect one country; they reshaped the timeline of global conflict intensity, showing how quickly a regional crisis can become a worldwide focus.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                <h2 data-animate="h2">THE NARRATIVE OF CONFLICT</h2>
+                 <p data-animate="p">Every data point in this project began as a human observation, written down in a report. To understand the texture of these events, we have to look at the words used to describe them. This final visualization analyzes the most frequently used terms from thousands of conflict descriptions.</p>
+            </div>
+             <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <iframe data-animate="iframe" class="viz-frame" data-src="5. war-of-words.html" src="about:blank" title="War of Words Visualization"></iframe>
+        </section>
+
+        <section class="story-section conclusion-slide">
+            <div class="narrative-text">
+                <p data-animate="p">The vocabulary that emerges is not political or abstract. It is grounded and direct. Words like <span class="highlight">'government'</span>, <span class="highlight">'military'</span>, <span class="highlight">'force'</span>, and <span class="highlight">'casualty'</span> dominate the reports. This shows that the narrative of conflict, when stripped down, is consistently about organized groups inflicting measurable harm on communities.</p>
+            </div>
+            <div class="scroll-indicator"><span>&darr;</span></div>
+        </section>
+
+        <section class="story-section">
+            <div class="narrative-text">
+                 <h2 data-animate="h2">AN UNSPOKEN WAR</h2>
+                 <p data-animate="p">We have seen the data from five different angles. An abstract map of pain. A geographic web of hostility. A measure of the sustained burden on nations. A timeline of violent eruptions. The shared language of reports.</p>
+                 <p data-animate="p">We have not offered an opinion, just a presentation of the patterns. The question remains for you to decide: Are we witnessing a series of unrelated, tragic events? Or are these the thousand cuts that, together, constitute a different kind of world war?</p>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const observer = new IntersectionObserver((entries, obs) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const element = entry.target;
+
+                        element.classList.add('is-visible');
+                        
+                        if (element.tagName === 'IFRAME' && element.dataset.src) {
+                            element.src = element.dataset.src;
+                        }
+                        
+                        obs.unobserve(element);
+                    }
+                });
+            }, {
+                threshold: 0.5
+            });
+
+            const targets = document.querySelectorAll('[data-animate]');
+            targets.forEach(target => {
+                observer.observe(target);
+            });
+        });
+    </script>
+</body>
+</html>

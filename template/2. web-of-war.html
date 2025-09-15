@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>The Web of War</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://d3js.org/topojson.v3.min.js"></script>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            margin: 0;
+            background-color: #000000;
+            font-family: 'Georgia', serif;
+            overflow: hidden;
+        }
+        svg {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        .country {
+            fill: #222222;
+            stroke: #444444;
+            stroke-width: 0.5px;
+            transition: fill 0.3s;
+        }
+        .country:hover {
+            fill: #333333;
+        }
+        .link-path {
+            stroke: rgba(152, 0, 0, 0.2);
+            stroke-width: 1.5px;
+            fill: none;
+            pointer-events: none;
+            transition: stroke-opacity 0.4s ease, stroke 0.4s ease, stroke-width 0.4s ease;
+        }
+        .node {
+            fill: #780606;
+            stroke: #cca2a2;
+            stroke-width: 0.5px;
+            transition: opacity 0.4s, fill 0.4s;
+            cursor: pointer;
+        }
+        .projectile, .impact { pointer-events: none; }
+        .impact {
+            fill: none;
+            stroke-width: 2px;
+        }
+        .hover-label {
+            fill: #fff;
+            font-family: sans-serif;
+            font-size: 12px;
+            font-weight: bold;
+            text-anchor: middle;
+            pointer-events: none;
+            text-shadow: 0 0 3px #000, 0 0 3px #000;
+            transition: opacity 0.2s;
+        }
+        #tooltip {
+            position: absolute;
+            background: rgba(10,10,10,0.9);
+            color: #e0e0e0;
+            padding: 8px 10px;
+            font-size: 13px;
+            font-family: sans-serif;
+            border-radius: 4px;
+            border: 1px solid #333;
+            pointer-events: none;
+            opacity: 0;
+        }
+    </style>
+</head>
+<body>
+    <svg>
+        <defs>
+            <filter id="glow">
+                <feGaussianBlur stdDeviation="4.5" result="coloredBlur"></feGaussianBlur>
+                <feMerge>
+                    <feMergeNode in="coloredBlur"></feMergeNode>
+                    <feMergeNode in="SourceGraphic"></feMergeNode>
+                </feMerge>
+            </filter>
+            <symbol id="bomb-shape" viewBox="0 0 24 24">
+                <path d="M12,22 C7.58,22 4,18.42 4,14 C4,9.58 7.58,6 12,6 C16.42,6 20,9.58 20,14 C20,18.42 16.42,22 12,22 Z" fill="#333"/>
+                <rect x="10.5" y="3" width="3" height="4" fill="#555"/>
+                <path d="M12,4 Q18,1 22,2" stroke="#ffae42" stroke-width="1.5" fill="none" filter="url(#glow)"/>
+            </symbol>
+        </defs>
+    </svg>
+    <div id="tooltip"></div>
+
+    <script>
+        const svg = d3.select("svg");
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+
+        const projection = d3.geoMercator().scale(width / 7).center([0, 20]).translate([width / 2, height / 2]);
+        const pathGen = d3.geoPath().projection(projection);
+        const g = svg.append("g");
+        const tooltip = d3.select("#tooltip");
+        
+        let selectedCountry = null;
+
+        svg.call(d3.zoom().scaleExtent([1, 12]).on("zoom", (event) => g.attr("transform", event.transform)));
+
+        Promise.all([
+            d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"),
+            d3.json("http://localhost:5000/country-network")
+        ]).then(([worldData, networkData]) => {
+            
+            const validNetworkData = networkData.filter(link => +link.latitude !== 0 && +link.longitude !== 0);
+            
+            const mapPaths = g.append("g").selectAll("path")
+                .data(topojson.feature(worldData, worldData.objects.countries).features.filter(d => d.properties.name !== "Antarctica"))
+                .join("path")
+                .attr("class", "country")
+                .attr("d", pathGen)
+                .on("click", resetSelection);
+
+            // --- Data Processing ---
+            const nameToCoords = new Map();
+            const codeToName = new Map();
+            const degrees = new Map();
+            const adjacency = new Map(); 
+
+            validNetworkData.forEach(link => {
+                const lon = +link.longitude, lat = +link.latitude;
+                if (!isNaN(lon) && !isNaN(lat)) {
+                    if (!nameToCoords.has(link.country_a)) {
+                        nameToCoords.set(link.country_a, projection([lon, lat]));
+                        degrees.set(link.country_a, 0);
+                        adjacency.set(link.country_a, new Set());
+                    }
+                    if (!codeToName.has(link.country_b)) {
+                        codeToName.set(link.country_b, link.country_a);
+                    }
+                }
+            });
+            
+            const links = validNetworkData.map(d => ({ source: d.country_a, target: d.country_b }));
+            
+            links.forEach(link => {
+                const sourceName = link.source;
+                const targetName = codeToName.get(link.target);
+                if (degrees.has(sourceName)) degrees.set(sourceName, degrees.get(sourceName) + 1);
+                if (degrees.has(targetName)) degrees.set(targetName, degrees.get(targetName) + 1);
+                
+                if (adjacency.has(sourceName) && adjacency.has(targetName)) {
+                    adjacency.get(sourceName).add(targetName);
+                    adjacency.get(targetName).add(sourceName);
+                }
+            });
+
+            const sizeScale = d3.scaleSqrt().domain([0, d3.max(Array.from(degrees.values()))]).range([2.5, 15]);
+
+            // --- Drawing ---
+            const linkPaths = g.append("g").selectAll("path")
+                .data(links).join("path").attr("class", "link-path")
+                .attr("d", d => {
+                    const source = nameToCoords.get(d.source), target = nameToCoords.get(codeToName.get(d.target));
+                    if (!source || !target) return null;
+                    const path = d3.path();
+                    path.moveTo(source[0], source[1]);
+                    path.quadraticCurveTo((source[0] + target[0]) / 2, (source[1] + target[1]) / 2 - Math.hypot(target[0]-source[0], target[1]-source[1]) * 0.2, target[0], target[1]);
+                    return path.toString();
+                });
+
+            const nodeElements = g.append("g").selectAll("circle")
+                .data(Array.from(nameToCoords.entries()).filter(d => d[1]), d => d[0]).join("circle").attr("class", "node")
+                .attr("r", d => sizeScale(degrees.get(d[0]) || 0))
+                .attr("cx", d => d[1][0]).attr("cy", d => d[1][1])
+                .on("mouseover", handleMouseOver).on("mouseout", handleMouseOut).on("click", handleClick);
+
+            const hoverLabel = g.append("text").attr("class", "hover-label").style("opacity", 0);
+            
+            // --- Interactivity Functions ---
+            function handleMouseOver(event, d) {
+                const node = d3.select(this);
+                if (node.style("opacity") < 0.5) return; 
+
+                const countryName = d[0];
+                hoverLabel
+                    .attr("x", d[1][0])
+                    .attr("y", d[1][1] - (sizeScale(degrees.get(countryName) || 0) + 5))
+                    .text(countryName)
+                    .style("opacity", 1);
+                tooltip.html(`<strong>${countryName}</strong><br>Conflicts: ${degrees.get(countryName) || 0}`)
+                    .style("left", `${event.pageX + 10}px`).style("top", `${event.pageY + 10}px`)
+                    .style("opacity", 1);
+            }
+            function handleMouseOut() {
+                hoverLabel.style("opacity", 0);
+                tooltip.style("opacity", 0);
+            }
+            function handleClick(event, d) {
+                selectedCountry = (selectedCountry === d[0]) ? null : d[0];
+                updateSelection();
+                event.stopPropagation();
+            }
+            function resetSelection() {
+                selectedCountry = null;
+                updateSelection();
+            }
+            function updateSelection() {
+                const isSelected = !!selectedCountry;
+                const neighbors = isSelected ? adjacency.get(selectedCountry) : null;
+
+                nodeElements.transition().duration(300)
+                    .style("opacity", d => {
+                        if (!isSelected) return 1;
+                        return d[0] === selectedCountry || neighbors.has(d[0]) ? 1 : 0.15;
+                    })
+                    .style("fill", d => (isSelected && (d[0] === selectedCountry || neighbors.has(d[0]))) ? '#ff4d4d' : '#980000');
+                    
+                linkPaths.transition().duration(300)
+                        .style("stroke", d => {
+                            if (!isSelected) return 'rgba(152, 0, 0, 0.2)';
+                            const isLinked = d.source === selectedCountry || codeToName.get(d.target) === selectedCountry;
+                            return isLinked ? '#ff3333' : 'rgba(152, 0, 0, 0.05)';
+                        })
+                        .style("stroke-width", d => {
+                            if (!isSelected) return '1px';
+                            const isLinked = d.source === selectedCountry || codeToName.get(d.target) === selectedCountry;
+                            return isLinked ? '1.5px' : '1px';
+                        })
+                        .style("stroke-opacity", 1);
+
+                hoverLabel.style("opacity", 0);
+            }
+
+            // --- Animation ---
+            function launchBomb(link) {
+                if (selectedCountry && link.source !== selectedCountry && codeToName.get(link.target) !== selectedCountry) return;
+                
+                const P0 = nameToCoords.get(link.source);
+                const P2 = nameToCoords.get(codeToName.get(link.target));
+                if (!P0 || !P2) return;
+                
+                const P1 = [(P0[0] + P2[0]) / 2, (P0[1] + P2[1]) / 2 - Math.hypot(P2[0]-P0[0], P2[1]-P0[1]) * 0.2];
+
+                const projectile = g.append("use")
+                    .attr("href", "#bomb-shape")
+                    .attr("class", "projectile")
+                    .attr("width", 20)
+                    .attr("height", 20);
+
+                projectile.transition()
+                    .duration(1500)
+                    .ease(d3.easeLinear)
+                    .attrTween("transform", function(d) {
+                        return function(t) {
+                            const x = (1-t)*(1-t)*P0[0] + 2*(1-t)*t*P1[0] + t*t*P2[0];
+                            const y = (1-t)*(1-t)*P0[1] + 2*(1-t)*t*P1[1] + t*t*P2[1];
+                            const dx = 2 * (1 - t) * (P1[0] - P0[0]) + 2 * t * (P2[0] - P1[0]);
+                            const dy = 2 * (1 - t) * (P1[1] - P0[1]) + 2 * t * (P2[1] - P1[1]);
+                            const angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+                            return `translate(${x - 10}, ${y - 10}) rotate(${angle}, 10, 10)`;
+                        }
+                    })
+                    .on("end", () => {
+                        projectile.remove();
+                        const impactG = g.append("g");
+                        impactG.append("circle").attr("class", "impact")
+                            .attr("cx", P2[0]).attr("cy", P2[1])
+                            .attr("r", 2).style("stroke", "#ff4d4d")
+                            .transition().duration(700).ease(d3.easeQuadOut)
+                            .attr("r", 40).style("opacity", 0).remove();
+                        impactG.append("circle").attr("class", "impact")
+                            .attr("cx", P2[0]).attr("cy", P2[1])
+                            .attr("r", 1).style("stroke", "#ffffff")
+                            .transition().duration(400).ease(d3.easeQuadOut)
+                            .attr("r", 20).style("opacity", 0).remove();
+                        d3.timeout(() => impactG.remove(), 700);
+                    });
+            }
+
+            d3.interval(() => {
+                if (document.hasFocus()) {
+                    const randomLink = links[Math.floor(Math.random() * links.length)];
+                    launchBomb(randomLink);
+                }
+            }, 250);
+        }).catch(err => {
+            console.error(err);
+            document.body.innerHTML = `<div style="color: #eee; text-align: center; padding-top: 50px; font-family: sans-serif;">
+                <h2>Failed to load data.</h2>
+                <p>Please ensure the Flask server is running and accessible.</p>
+                <p>Check the browser console for more details.</p>
+            </div>`;
+        });
+    </script>
+</body>
+</html>

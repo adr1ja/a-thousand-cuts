@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Burden of Conflict</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body {
+            background-color: #000000;
+            color: #e0e0e0;
+            font-family: 'Georgia', 'Times New Roman', serif;
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+        }
+        .chart-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .tooltip {
+            position: absolute;
+            visibility: hidden;
+            background: rgba(10, 10, 10, 0.9);
+            border: 1px solid #555;
+            color: #fff;
+            padding: 10px;
+            border-radius: 5px;
+            pointer-events: none;
+            font-size: 14px;
+            white-space: nowrap;
+            transition: opacity 0.2s;
+            z-index: 20;
+        }
+        .country-label { fill: #666; font-size: 11px; text-anchor: start; pointer-events: none; }
+        .axis-line { stroke: #444; stroke-dasharray: 2,2; }
+        .axis-text { fill: #666; font-size: 10px; }
+        /* NEW: Style for the start prompt */
+        #start-prompt {
+            fill: #555;
+            font-family: monospace;
+            font-size: 14px;
+            text-anchor: middle;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+
+<div class="chart-container" id="burden-chart"></div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // --- 1. Setup ---
+    const container = d3.select("#burden-chart");
+    const width = container.node().getBoundingClientRect().width;
+    const height = container.node().getBoundingClientRect().height;
+    const margin = { top: 120, right: 50, bottom: 100, left: 50 };
+
+    // --- 2. SVG & Filter Setup ---
+    const svg = container
+        .append("svg")
+        .attr("width", width)
+        .attr("height", height);
+
+    const uiGroup = svg.append("g");
+    const dripGroup = svg.append("g");
+    
+    const defs = svg.append("defs");
+    const filter = defs.append("filter").attr("id", "gooey");
+    filter.append("feGaussianBlur").attr("in", "SourceGraphic").attr("stdDeviation", 8).attr("result", "blur");
+    filter.append("feColorMatrix").attr("in", "blur").attr("mode", "matrix").attr("values", "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 35 -15").attr("result", "goo");
+    filter.append("feComposite").attr("in", "SourceGraphic").attr("in2", "goo").attr("operator", "atop");
+    dripGroup.style("filter", "url(#gooey)");
+
+    // --- 3. Tooltip ---
+    const tooltip = d3.select("body").append("div").attr("class", "tooltip");
+
+    // --- 4. Data Loading ---
+    d3.json("http://127.0.0.1:5000/top-burden?limit=20").then(data => {
+        
+        const maxBurden = d3.max(data, d => +d.burden_score);
+
+        const sizeScale = d3.scaleLinear().domain([0, maxBurden]).range([6, 25]); 
+        const yScale = d3.scaleLinear().domain([0, maxBurden]).range([margin.top + 20, height - margin.bottom]);
+        const freqScale = d3.scaleLinear().domain([0, maxBurden]).range([0.01, 0.2]);
+        const xScale = d3.scalePoint().domain(data.map(d => d.country)).range([margin.left, width - margin.right]).padding(0.5);
+
+        // --- AXIS SETUP ---
+        const axisGroup = uiGroup.append("g").attr("class", "burden-axis");
+        const axisTicks = yScale.ticks(5);
+        axisGroup.selectAll(".axis-line").data(axisTicks).join("line").attr("class", "axis-line").attr("x1", margin.left).attr("x2", width - margin.right).attr("y1", d => yScale(d)).attr("y2", d => yScale(d));
+        axisGroup.selectAll(".axis-text").data(axisTicks).join("text").attr("class", "axis-text").attr("x", margin.left - 10).attr("y", d => yScale(d)).attr("text-anchor", "end").attr("alignment-baseline", "middle").text(d => d.toFixed(2));
+        uiGroup.selectAll(".country-label").data(data).join("text").attr("class", "country-label").attr("x", d => xScale(d.country)).attr("y", margin.top - 15).text(d => d.country).attr("transform", d => `rotate(-65, ${xScale(d.country)}, ${margin.top - 15})`);
+
+        // --- 5. Drip System ---
+        function createDrip(countryData) {
+            const dripColor = d3.interpolateRgb("#8B0000", "#a94442")(Math.random());
+            const startX = xScale(countryData.country) + (Math.random() - 0.5) * 20;
+            const startY = margin.top;
+            const endY = yScale(+countryData.burden_score);
+            const dripSize = sizeScale(+countryData.burden_score);
+            const fallDuration = 2000 + (endY / height) * 8000;
+            
+            const trail = dripGroup.append('path').attr('d', `M${startX},${startY} L${startX},${startY}`).attr('stroke', dripColor).attr('stroke-width', dripSize / 2.5).attr('stroke-opacity', 0.7);
+            trail.transition().duration(fallDuration).ease(d3.easeCubicIn).attr('d', `M${startX},${startY} L${startX},${endY}`).transition().delay(1500).duration(3000).attr('stroke-opacity', 0).remove();
+            
+            dripGroup.append('circle').attr('cx', startX).attr('cy', startY).attr('r', dripSize).attr('fill', dripColor).attr('pointer-events', 'none').transition().ease(d3.easeCubicIn).duration(fallDuration).attr('cy', endY).transition().delay(1500).duration(3000).attr('r', dripSize * 1.5).attr('fill-opacity', 0).remove();
+            
+            dripGroup.append('circle').attr('cx', startX).attr('cy', startY).attr('r', dripSize + 15).attr('fill', 'transparent').style('cursor', 'pointer')
+                .on("mouseover", () => { tooltip.style("visibility", "visible").html(`<strong>${countryData.country}</strong><br>Burden Score: ${(+countryData.burden_score).toFixed(2)}`); })
+                .on("mousemove", (event) => { tooltip.style("top", (event.pageY - 10) + "px").style("left", (event.pageX + 10) + "px"); })
+                .on("mouseout", () => { tooltip.style("visibility", "hidden"); })
+                .transition().ease(d3.easeCubicIn).duration(fallDuration).attr('cy', endY).remove();
+        }
+
+        // --- 6. UPDATED ANIMATION TRIGGER ---
+        let animationStarted = false;
+        
+        // Add a prompt message to guide the user
+        const startPrompt = svg.append("text")
+            .attr("id", "start-prompt")
+            .attr("x", width / 2)
+            .attr("y", height / 2)
+            .text("Move mouse over chart to begin animation");
+
+        function startAnimation() {
+            if (animationStarted) return; // Prevent it from starting multiple times
+            animationStarted = true;
+            
+            // Fade out the prompt message
+            startPrompt.transition().duration(500).style("opacity", 0).remove();
+
+            // Start the main interval loop
+            d3.interval(() => {
+                data.forEach(d => {
+                    if (Math.random() < freqScale(+d.burden_score)) {
+                        createDrip(d);
+                    }
+                });
+            }, 300);
+        }
+
+        // Attach the start function to the SVG's mouseover event
+        svg.on("mouseover", startAnimation);
+
+    }).catch(error => {
+        console.error("Error loading the data:", error);
+        container.append("div").style("color", "#a94442").style("padding", "20px").html("<h2>Could not load conflict data</h2><p>Please ensure the Python server is running and accessible.</p>");
+    });
+});
+</script>
+    
+</body>
+</html>

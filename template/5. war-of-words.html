@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>The War of Words</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3-cloud@1.2.5/build/d3.layout.cloud.min.js"></script>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            margin: 0;
+            background-color: #000000;
+            color: #d1d1d1;
+            font-family: 'Georgia', serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #main-content {
+            flex-grow: 1;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding-top: 110px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        #chart-area {
+            flex: 2;
+            position: relative;
+            height: 100%;
+            overflow: hidden;
+        }
+        #word-cloud-svg {
+            display: block;
+            background-color: #000000;
+            overflow: hidden;
+        }
+
+        #detail-panel {
+            flex: 1;
+            background: rgba(0, 0, 0, 0.9);
+            border-left: 1px solid #444;
+            padding: 20px;
+            box-sizing: border-box;
+            height: 100%;
+            overflow-y: auto;
+        }
+        #detail-panel h2 {
+            color: #e0e0e0;
+            font-size: 1.8em;
+            border-bottom: 1px solid #555;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            font-family: 'Special Elite', 'Courier New', monospace;
+            font-weight: 400;
+        }
+        #detail-panel .section-title {
+            color: #aaa;
+            font-size: 0.9em;
+            margin-top: 15px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px dashed #444;
+            padding-bottom: 5px;
+        }
+        .example-item {
+            background-color: rgba(10, 10, 10, 0.7);
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border: 1px solid #333;
+            font-size: 0.8em;
+            line-height: 1.5;
+            color: #ccc;
+        }
+        .example-item strong { color: #eee; }
+        .example-item .deaths { color: #e09f3e; }
+
+        .word-text {
+            font-family: 'Special Elite', 'Courier New', monospace;
+            cursor: pointer;
+            transition: fill 0.2s, font-size 0.2s;
+        }
+        .word-text.active {
+            fill: #FFFFFF !important;
+        }
+        .word-text:not(.active):hover {
+            fill: #FFD700 !important;
+        }
+
+        #tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.95);
+            color: #e0e0e0;
+            padding: 8px 10px;
+            font-size: 12px;
+            font-family: monospace;
+            border-radius: 4px;
+            border: 1px solid #555;
+            pointer-events: none;
+            opacity: 0;
+            white-space: nowrap;
+            transition: opacity 0.2s;
+            z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="main-content">
+        <svg id="word-cloud-svg">
+            <g class="zoom-group"></g>
+        </svg>
+        <div id="detail-panel">
+            <h2>Selected Word: <span id="selected-word-display">None</span></h2>
+            <div id="panel-content">
+                <p id="no-word-selected" style="color:#777; text-align:center; font-style:italic;">Click on a word in the cloud to see related conflict examples.</p>
+                <div class="section-title" style="display:none;" id="examples-title">Representative Conflicts</div>
+                <div id="conflict-examples-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="tooltip"></div>
+    <script>
+        const svg = d3.select("#word-cloud-svg");
+        const zoomGroup = svg.select(".zoom-group");
+        const detailPanel = d3.select("#detail-panel");
+        const selectedWordDisplay = d3.select("#selected-word-display");
+        const conflictExamplesList = d3.select("#conflict-examples-list");
+        const examplesTitle = d3.select("#examples-title");
+        const noWordSelectedMessage = d3.select("#no-word-selected");
+        const tooltip = d3.select("#tooltip");
+
+        let width, height;
+        let fontSizeScale = d3.scaleSqrt();
+        let wordsData = [];
+        let currentTransform = d3.zoomIdentity;
+
+        const creativePalette = ['#780606', '#F5F5DC', '#D2B48C', '#696969', '#E0E0E0'];
+        const colorScale = d3.scaleOrdinal(creativePalette);
+
+        const layout = d3.layout.cloud()
+            .padding(8) // FIX: Increased padding to reduce overlap
+            .rotate(() => 0)
+            .font("Special Elite")
+            .fontSize(d => d.fontSize)
+            .on("end", draw);
+
+        const resizeChart = () => {
+            const containerRect = d3.select("#main-content").node().getBoundingClientRect();
+            width = containerRect.width * (2 / 3);
+            height = containerRect.height;
+
+            svg.attr("width", width).attr("height", height);
+
+            if (wordsData.length > 0) {
+                layout.size([width, height]).words(wordsData).start();
+            }
+            zoomGroup.attr("transform", currentTransform);
+        };
+
+        window.addEventListener('resize', resizeChart);
+        resizeChart();
+
+        const zoom = d3.zoom()
+            .scaleExtent([0.5, 10])
+            .on("zoom", (event) => {
+                currentTransform = event.transform;
+                zoomGroup.attr("transform", currentTransform);
+            });
+        svg.call(zoom);
+
+        d3.json("http://localhost:5000/conflict-word-network")
+            .then(data => {
+                if (data.error || !data || !data.words || data.words.length === 0) {
+                     // Error handling logic as before...
+                    console.error("Data loading error:", data ? data.error : "No data received");
+                    d3.select("#main-content").html(`<p style='color:red; text-align:center;'>Error: Could not load word cloud data.</p>`);
+                    return;
+                }
+                
+                wordsData = data.words;
+                fontSizeScale.domain([d3.min(wordsData, d => d.size) || 1, d3.max(wordsData, d => d.size)])
+                    .range([12, 85]); // Slightly reduced max size to help with placement
+                wordsData.forEach(d => {
+                    d.fontSize = fontSizeScale(d.size);
+                });
+                layout.words(wordsData)
+                    .size([width, height])
+                    .start();
+            })
+            .catch(error => {
+                console.error("Error fetching or processing data:", error);
+                d3.select("#main-content").html("<p style='color:red; text-align:center;'>Failed to load data. Please ensure the Flask server is running and check its console for errors.</p>");
+            });
+
+        function draw(words) {
+            const wordElements = zoomGroup.selectAll("text")
+                .data(words, d => d.text)
+                .join("text")
+                .attr("class", "word-text")
+                .style("font-size", d => `${d.size}px`)
+                .style("fill", d => colorScale(d.text))
+                .attr("text-anchor", "middle")
+                .attr("transform", d => `translate(${d.x},${d.y}) rotate(${d.rotate})`)
+                .text(d => d.text)
+                .on("click", (event, d) => showConflictExamples(d.text))
+                .on("mouseover", function(event, d) {
+                    tooltip.html(`<strong>${d.text}</strong><br>Frequency: ${d.size}`)
+                        .style("opacity", 1)
+                        .style("left", `${event.pageX + 10}px`)
+                        .style("top", `${event.pageY + 10}px`);
+                })
+                .on("mouseout", function() {
+                    tooltip.style("opacity", 0);
+                });
+            
+            if (selectedWord) {
+                svg.selectAll(".word-text").classed("active", d => d.text === selectedWord);
+            }
+
+            currentTransform = d3.zoomIdentity.translate(width / 2, height / 2);
+            svg.call(zoom.transform, currentTransform);
+        }
+
+        let selectedWord = null;
+        async function showConflictExamples(word) {
+            if (selectedWord === word) {
+                selectedWord = null;
+                selectedWordDisplay.text("None");
+                noWordSelectedMessage.style("display", "block");
+                examplesTitle.style("display", "none");
+                conflictExamplesList.html("");
+                svg.selectAll(".word-text").classed("active", false);
+            } else {
+                selectedWord = word;
+                selectedWordDisplay.text(word);
+                noWordSelectedMessage.style("display", "none");
+                examplesTitle.style("display", "block");
+                conflictExamplesList.html("<p style='color:#777;'>Loading examples...</p>");
+                svg.selectAll(".word-text").classed("active", d => d.text === selectedWord);
+                try {
+                    const examples = await d3.json(`http://localhost:5000/conflict-examples-by-word?word=${encodeURIComponent(word)}`);
+                    if (examples.error) {
+                        conflictExamplesList.html(`<p style='color:red;'>Error fetching examples: ${examples.error}</p>`);
+                        return;
+                    }
+                    if (examples.length === 0) {
+                        conflictExamplesList.html("<p style='color:#777;'>No specific conflicts found for this word.</p>");
+                        return;
+                    }
+                    conflictExamplesList.html("");
+                    examples.forEach(event => {
+                        conflictExamplesList.append("div")
+                            .attr("class", "example-item")
+                            .html(`
+                                <strong>${event.country}</strong> (${d3.timeFormat("%Y-%m-%d")(new Date(event.event_date))})<br>
+                                Event Type: ${event.event_type}<br>
+                                Deaths: <span class="deaths">${event.deaths.toLocaleString()}</span><br>
+                                "<em>${event.conflict_name}</em>"
+                            `);
+                    });
+                } catch (error) {
+                    console.error("Error fetching conflict examples:", error);
+                    conflictExamplesList.html("<p style='color:red;'>Failed to load examples.</p>");
+                }
+            }
+        }
+    </script>
+</body>
+</html>

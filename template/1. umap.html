@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Nebula of War</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            background: #000000;
+            color: #eee;
+            font-family: 'Georgia', serif;
+            overflow: hidden;
+        }
+        svg {
+            width: 100vw;
+            height: 100vh;
+        }
+        .tooltip {
+            position: absolute;
+            background: rgba(10, 10, 10, 0.9);
+            color: #e0e0e0;
+            font-size: 12px;
+            font-family: sans-serif;
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid #333;
+            pointer-events: none;
+            box-shadow: 0 0 15px #000;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        #legend {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(10, 10, 10, 0.9);
+            padding: 12px;
+            border-radius: 5px;
+            border: 1px solid #333;
+            font-size: 12px;
+            color: #e0e0e0;
+            font-family: sans-serif;
+        }
+        .legend-item {
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        .legend-item:hover {
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    
+    <svg></svg>
+
+    <div id="legend"></div>
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+        const svg = d3.select("svg");
+        const tooltip = d3.select("#tooltip");
+        const legendDiv = d3.select("#legend");
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        
+        const SAMPLE_SIZE = 15000;
+
+        const Palette = [
+            '#FFEBCD', // (Violence against civilians)
+            '#880808', // (Battles)
+            '#DF6241', // (Explosions/Remote violence)
+            '#984063', // (Riots)
+            '#6D597A', // (Protests)
+            '#41436A'  // (Strategic developments)
+        ];
+
+        const eventTypes = [
+            "Violence against civilians", 
+            "Battles", 
+            "Explosions/Remote violence", 
+            "Riots", 
+            "Protests", 
+            "Strategic developments"
+        ];
+        
+        const colorScale = d3.scaleOrdinal()
+            .domain(eventTypes)
+            .range(Palette);
+
+        let activeFilter = null; 
+
+        function sampleData(data, n) {
+            return data.sort(() => 0.5 - Math.random()).slice(0, n);
+        }
+
+        d3.json("http://localhost:5000/conflicts?limit=100000")
+            .then(data => {
+                let filtered = data.filter(d => d.umap1 !== null && d.umap2 !== null);
+                
+                if (filtered.length > SAMPLE_SIZE) {
+                    filtered = sampleData(filtered, SAMPLE_SIZE);
+                }
+                
+                let legendHtml = '<strong>Event Types</strong><br><br>';
+                colorScale.domain().forEach(domainValue => {
+                    if(domainValue) {
+                        legendHtml += `<div class="legend-item" data-type="${domainValue}">
+                                            <span style="color:${colorScale(domainValue)};">⬤</span> ${domainValue}
+                                           </div>`;
+                    }
+                });
+                legendDiv.html(legendHtml);
+
+                const xExtent = d3.extent(filtered, d => +d.umap1);
+                const yExtent = d3.extent(filtered, d => +d.umap2);
+                const xScale = d3.scaleLinear().domain(xExtent).range([80, width - 80]);
+                const yScale = d3.scaleLinear().domain(yExtent).range([height - 80, 80]);
+                const sizeScale = d3.scaleSqrt().domain([0, d3.max(filtered, d => +d.deaths)]).range([1, 12]);
+
+                const zoomGroup = svg.append("g");
+                const circles = zoomGroup.selectAll("circle")
+                    .data(filtered, d => d.event_id)
+                    .join("circle")
+                        .attr("cx", d => xScale(+d.umap1))
+                        .attr("cy", d => yScale(+d.umap2))
+                        .attr("fill", d => colorScale(d.event_type))
+                        .attr("opacity", 0.7)
+                        .on("mouseover", (event, d) => {
+                            if (d3.select(event.currentTarget).attr("opacity") > 0.1) {
+                                d3.select(event.currentTarget).raise().attr("opacity", 1).attr("stroke", "#fff").attr("stroke-width", 0.5);
+                                tooltip.style("opacity", 1);
+                                tooltip.html(`
+                                    <strong>${d.country}</strong> (${d.year})<br>
+                                    Event: ${d.event_type}<br>
+                                    Actors: ${d.side_a || ""} vs ${d.side_b || ""}<br>
+                                    Deaths: ${d.deaths}
+                                `)
+                                .style("left", event.pageX + 15 + "px")
+                                .style("top", event.pageY + 15 + "px");
+                            }
+                        })
+                        .on("mouseout", (event) => {
+                           if (d3.select(event.currentTarget).attr("opacity") > 0.1) {
+                               d3.select(event.currentTarget).attr("opacity", 0.7).attr("stroke", "none");
+                               tooltip.style("opacity", 0);
+                           }
+                        });
+                
+                circles.attr("r", 0)
+                    .transition()
+                    .duration(500)
+                    .delay((d, i) => i * 0.1)
+                    .attr("r", d => sizeScale(+d.deaths));
+
+                d3.timer(() => {
+                    for (let i = 0; i < 5; i++) {
+                        const randomIndex = Math.floor(Math.random() * filtered.length);
+                        const randomCircle = circles.filter((d, i) => i === randomIndex);
+                        if (randomCircle.attr("opacity") > 0.1) {
+                            randomCircle.transition().duration(200).attr("opacity", 1)
+                                        .transition().duration(600).attr("opacity", 0.7);
+                        }
+                    }
+                });
+
+                svg.call(d3.zoom().scaleExtent([0.5, 20]).on("zoom", (event) => {
+                        zoomGroup.attr("transform", event.transform);
+                }));
+
+                d3.selectAll('.legend-item').on('click', (event) => {
+                    const clickedType = event.currentTarget.dataset.type;
+
+                    if (activeFilter === clickedType) {
+                        activeFilter = null; 
+                    } else {
+                        activeFilter = clickedType;
+                    }
+
+                    circles.transition().duration(300)
+                        .attr("opacity", d => {
+                            return !activeFilter || d.event_type === activeFilter ? 0.7 : 0.001;
+                        });
+                    
+                    d3.selectAll('.legend-item').transition().duration(300)
+                        .style('opacity', function() {
+                            return !activeFilter || this.dataset.type === activeFilter ? 1.0 : 0.5;
+                        });
+                });
+
+            })
+            .catch(err => {
+                alert("Failed to load data from server.\nMake sure Flask server is running.");
+                console.error(err);
+            });
+    </script>
+</body>
+</html>
